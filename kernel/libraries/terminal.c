@@ -1,0 +1,393 @@
+#include "terminal.h"
+#include "video.h"
+#include "keyboard.h"
+#include "ports.h"
+
+#define MAX_COLS     128
+#define MAX_ROWS     64
+#define CHAR_W       8
+#define LINE_H       10
+#define LINE_MAX     128
+#define HISTORY_MAX  16
+
+#define COLOR_BG     0x101418
+#define COLOR_TEXT   0xE0E0E0
+#define COLOR_PROMPT 0x00FF66
+#define COLOR_INFO   0x66CCFF
+#define COLOR_ERR    0xFF5555
+
+static uint8_t  *screen = 0;
+static uint32_t scr_w = 0;
+static uint32_t scr_h = 0;
+static uint8_t  scr_bpp = 0;
+
+static uint32_t cols = 0;
+static uint32_t rows = 0;
+
+static char     text_buf[MAX_ROWS][MAX_COLS];
+static uint32_t color_buf[MAX_ROWS][MAX_COLS];
+
+static uint32_t cur_col = 0;
+static uint32_t cur_row = 0;
+
+static char     history[HISTORY_MAX][LINE_MAX];
+static uint32_t history_count = 0;
+
+static uint32_t str_len(const char *s) {
+    uint32_t len = 0;
+    while (s[len]) len++;
+    return len;
+}
+
+static int str_cmp(const char *a, const char *b) {
+    while (*a && (*a == *b)) {
+        a++;
+        b++;
+    }
+    return *(const unsigned char *)a - *(const unsigned char *)b;
+}
+
+static void str_copy(char *dst, const char *src, uint32_t max_len) {
+    uint32_t i = 0;
+    while (i + 1 < max_len && src[i]) {
+        dst[i] = src[i];
+        i++;
+    }
+    dst[i] = '\0';
+}
+
+static void draw_cell(uint32_t r, uint32_t c, uint8_t invert_cursor) {
+    uint32_t fg = invert_cursor ? COLOR_BG : color_buf[r][c];
+    uint32_t bg = invert_cursor ? COLOR_TEXT : COLOR_BG;
+    draw_char_bg(screen, (int32_t)(c * CHAR_W), (int32_t)(r * LINE_H), (uint8_t)text_buf[r][c], fg, bg);
+}
+
+static void redraw_all(void) {
+    for (uint32_t r = 0; r < rows; r++) {
+        for (uint32_t c = 0; c < cols; c++) {
+            draw_cell(r, c, 0);
+        }
+    }
+}
+
+static void terminal_clear(void) {
+    for (uint32_t r = 0; r < rows; r++) {
+        for (uint32_t c = 0; c < cols; c++) {
+            text_buf[r][c]  = ' ';
+            color_buf[r][c] = COLOR_TEXT;
+        }
+    }
+    cur_col = 0;
+    cur_row = 0;
+    fill_rect(screen, (COLOR_BG >> 16) & 0xFF, (COLOR_BG >> 8) & 0xFF, COLOR_BG & 0xFF, scr_w, scr_h);
+}
+
+static void terminal_newline(void) {
+    cur_col = 0;
+    cur_row++;
+
+    if (cur_row >= rows) {
+        for (uint32_t r = 0; r < rows - 1; r++) {
+            for (uint32_t c = 0; c < cols; c++) {
+                text_buf[r][c]  = text_buf[r + 1][c];
+                color_buf[r][c] = color_buf[r + 1][c];
+            }
+        }
+        for (uint32_t c = 0; c < cols; c++) {
+            text_buf[rows - 1][c]  = ' ';
+            color_buf[rows - 1][c] = COLOR_TEXT;
+        }
+        cur_row = rows - 1;
+        redraw_all();
+    }
+}
+
+static void terminal_putchar(char ch, uint32_t color) {
+    if (ch == '\n') {
+        terminal_newline();
+        return;
+    }
+
+    text_buf[cur_row][cur_col]  = ch;
+    color_buf[cur_row][cur_col] = color;
+    draw_cell(cur_row, cur_col, 0);
+
+    cur_col++;
+    if (cur_col >= cols) {
+        terminal_newline();
+    }
+}
+
+static void terminal_print(const char *s, uint32_t color) {
+    while (*s) {
+        terminal_putchar(*s++, color);
+    }
+}
+
+static void print_uint(uint32_t num, uint32_t color) {
+    char buf[16];
+    int i = 0;
+    if (num == 0) {
+        terminal_putchar('0', color);
+        return;
+    }
+    while (num > 0) {
+        buf[i++] = (char)('0' + (num % 10));
+        num /= 10;
+    }
+    while (i > 0) {
+        terminal_putchar(buf[--i], color);
+    }
+}
+
+typedef void (*cmd_handler_t)(const char *args);
+
+typedef struct {
+    const char *name;
+    const char *desc;
+    cmd_handler_t func;
+} command_t;
+
+static void cmd_help(const char *args);
+static void cmd_clear(const char *args);
+static void cmd_echo(const char *args);
+static void cmd_info(const char *args);
+static void cmd_reboot(const char *args);
+
+static const command_t commands[] = {
+    { "help",   "Show available commands",        cmd_help   },
+    { "clear",  "Clear screen (or press Ctrl+L)", cmd_clear  },
+    { "echo",   "Print text to terminal",         cmd_echo   },
+    { "info",   "Show display & VBE parameters",  cmd_info   },
+    { "reboot", "Reboot the system",              cmd_reboot }
+};
+
+#define CMD_COUNT (sizeof(commands) / sizeof(commands[0]))
+
+static void cmd_help(const char *args) {
+    (void)args;
+    terminal_print("Available commands:\n", COLOR_INFO);
+    for (uint32_t i = 0; i < CMD_COUNT; i++) {
+        terminal_print("  ", COLOR_TEXT);
+        terminal_print(commands[i].name, COLOR_PROMPT);
+        terminal_print(" - ", COLOR_TEXT);
+        terminal_print(commands[i].desc, COLOR_TEXT);
+        terminal_putchar('\n', COLOR_TEXT);
+    }
+}
+
+static void cmd_clear(const char *args) {
+    (void)args;
+    terminal_clear();
+}
+
+static void cmd_echo(const char *args) {
+    terminal_print(args, COLOR_TEXT);
+    terminal_putchar('\n', COLOR_TEXT);
+}
+
+static void cmd_info(const char *args) {
+    (void)args;
+    terminal_print("Resolution: ", COLOR_INFO);
+    print_uint(scr_w, COLOR_TEXT);
+    terminal_putchar('x', COLOR_TEXT);
+    print_uint(scr_h, COLOR_TEXT);
+    terminal_print(" (", COLOR_TEXT);
+    print_uint(scr_bpp, COLOR_TEXT);
+    terminal_print(" bpp)\n", COLOR_TEXT);
+}
+
+static void cmd_reboot(const char *args) {
+    (void)args;
+    terminal_print("Rebooting...\n", COLOR_ERR);
+    outb(0x64, 0xFE);
+    while (1) __asm__ volatile ("hlt");
+}
+
+static void execute_line(char *line) {
+    while (*line == ' ') line++;
+    if (*line == '\0') return;
+
+    if (history_count < HISTORY_MAX) {
+        str_copy(history[history_count++], line, LINE_MAX);
+    } else {
+        for (uint32_t i = 0; i < HISTORY_MAX - 1; i++) {
+            str_copy(history[i], history[i + 1], LINE_MAX);
+        }
+        str_copy(history[HISTORY_MAX - 1], line, LINE_MAX);
+    }
+
+    char *cmd = line;
+    char *args = line;
+    while (*args != '\0' && *args != ' ') args++;
+
+    if (*args == ' ') {
+        *args = '\0';
+        args++;
+        while (*args == ' ') args++;
+    }
+
+    for (uint32_t i = 0; i < CMD_COUNT; i++) {
+        if (str_cmp(cmd, commands[i].name) == 0) {
+            commands[i].func(args);
+            return;
+        }
+    }
+
+    terminal_print("Unknown command: ", COLOR_ERR);
+    terminal_print(cmd, COLOR_TEXT);
+    terminal_print(" (type 'help')\n", COLOR_ERR);
+}
+
+static void render_input_line(uint32_t start_row, uint32_t start_col, const char *line, uint32_t len, uint32_t pos, uint32_t prev_len) {
+    uint32_t clear_to = (len > prev_len) ? len : prev_len;
+
+    for (uint32_t i = 0; i <= clear_to; i++) {
+        uint32_t total_offset = start_col + i;
+        uint32_t r = start_row + (total_offset / cols);
+        uint32_t c = total_offset % cols;
+        if (r >= rows) break;
+
+        char ch = (i < len) ? line[i] : ' ';
+        text_buf[r][c]  = ch;
+        color_buf[r][c] = COLOR_TEXT;
+        draw_cell(r, c, (i == pos) ? 1 : 0);
+    }
+}
+
+static void read_line(char *line) {
+    uint32_t len = 0;
+    uint32_t pos = 0;
+    uint32_t prev_len = 0;
+    int32_t  hist_idx = (int32_t)history_count;
+
+    uint32_t start_row = cur_row;
+    uint32_t start_col = cur_col;
+
+    line[0] = '\0';
+    render_input_line(start_row, start_col, line, len, pos, prev_len);
+
+    while (1) {
+        uint8_t key = keyboard_getchar();
+
+        if (kbd_ctrl && (key == 'l' || key == 'L')) {
+            terminal_clear();
+            terminal_print("os> ", COLOR_PROMPT);
+            start_row = cur_row;
+            start_col = cur_col;
+            render_input_line(start_row, start_col, line, len, pos, len);
+            continue;
+        }
+
+        if (kbd_ctrl && (key == 'c' || key == 'C')) {
+            render_input_line(start_row, start_col, line, len, len + 1, len);
+            cur_row = start_row + ((start_col + len) / cols);
+            terminal_print("^C\n", COLOR_ERR);
+            line[0] = '\0';
+            return;
+        }
+
+        if (key == '\n') {
+            render_input_line(start_row, start_col, line, len, len + 1, len);
+            uint32_t end_offset = start_col + len;
+            cur_row = start_row + (end_offset / cols);
+            cur_col = end_offset % cols;
+            terminal_newline();
+            line[len] = '\0';
+            return;
+        } else if (key == KEY_LEFT) {
+            if (pos > 0) {
+                pos--;
+                render_input_line(start_row, start_col, line, len, pos, len);
+            }
+        } else if (key == KEY_RIGHT) {
+            if (pos < len) {
+                pos++;
+                render_input_line(start_row, start_col, line, len, pos, len);
+            }
+        } else if (key == KEY_UP) {
+            if (hist_idx > 0) {
+                hist_idx--;
+                prev_len = len;
+                str_copy(line, history[hist_idx], LINE_MAX);
+                len = str_len(line);
+                pos = len;
+                render_input_line(start_row, start_col, line, len, pos, prev_len);
+            }
+        } else if (key == KEY_DOWN) {
+            if (hist_idx + 1 < (int32_t)history_count) {
+                hist_idx++;
+                prev_len = len;
+                str_copy(line, history[hist_idx], LINE_MAX);
+                len = str_len(line);
+                pos = len;
+                render_input_line(start_row, start_col, line, len, pos, prev_len);
+            } else if (hist_idx + 1 == (int32_t)history_count) {
+                hist_idx++;
+                prev_len = len;
+                line[0] = '\0';
+                len = 0;
+                pos = 0;
+                render_input_line(start_row, start_col, line, len, pos, prev_len);
+            }
+        } else if (key == '\b') {
+            if (pos > 0) {
+                prev_len = len;
+                for (uint32_t i = pos - 1; i < len; i++) {
+                    line[i] = line[i + 1];
+                }
+                len--;
+                pos--;
+                render_input_line(start_row, start_col, line, len, pos, prev_len);
+            }
+        } else if (key == KEY_DEL) {
+            if (pos < len) {
+                prev_len = len;
+                for (uint32_t i = pos; i < len; i++) {
+                    line[i] = line[i + 1];
+                }
+                len--;
+                render_input_line(start_row, start_col, line, len, pos, prev_len);
+            }
+        } else if (key >= 32 && key <= 126 && len + 1 < LINE_MAX) {
+            uint32_t max_visible = (rows - start_row) * cols - start_col - 1;
+            if (len < max_visible) {
+                prev_len = len;
+                for (uint32_t i = len + 1; i > pos; i--) {
+                    line[i] = line[i - 1];
+                }
+                line[pos] = (char)key;
+                len++;
+                pos++;
+                render_input_line(start_row, start_col, line, len, pos, prev_len);
+            }
+        }
+    }
+}
+
+void terminal_init(uint8_t *fb, uint32_t width, uint32_t height, uint8_t bpp) {
+    screen  = fb;
+    scr_w   = width;
+    scr_h   = height;
+    scr_bpp = bpp;
+
+    cols = width / CHAR_W;
+    rows = height / LINE_H;
+    if (cols > MAX_COLS) cols = MAX_COLS;
+    if (rows > MAX_ROWS) rows = MAX_ROWS;
+
+    terminal_clear();
+}
+
+void terminal_run(void) {
+    char line[LINE_MAX];
+
+    terminal_print("Welcome to Custom OS Terminal!\n", COLOR_INFO);
+    terminal_print("Type 'help' for a list of commands.\n\n", COLOR_TEXT);
+
+    while (1) {
+        terminal_print("os> ", COLOR_PROMPT);
+        read_line(line);
+        execute_line(line);
+    }
+}
