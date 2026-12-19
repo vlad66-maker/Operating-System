@@ -3,7 +3,18 @@
 
 global _start
 _start:
-	call kmain
-.halt:
-	hlt
-	jmp .halt
+    mov eax, [esp + 4]
+    push eax
+    call kmain
+
+    add esp, 4
+    jmp $
+
+extern irq1_handler_c
+global irq1_stub
+
+irq1_stub:
+    pushad              ; сохраняем все регистры общего назначения
+    call irq1_handler_c ; вызываем обработчик на C
+    popad               ; восстанавливаем регистры
+    iretd               ; возврат из прерывания (32-бит)
