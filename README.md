@@ -1,57 +1,57 @@
 # Operating System from Scratch 🖥️
 
-Экспериментальная операционная система, написанная с нуля на языках **C** и **Assembly (NASM)** для архитектуры x86. Проект создан для глубокого изучения низкоуровневого программирования, работы загрузчиков, управления памятью и графических режимов.
+An experimental operating system built from scratch in **C** and **Assembly (NASM)** for the x86 architecture. This project is created to explore low-level programming, bootloaders, memory management, and graphics modes.
 
 ![Preview](preview.png)
-<!-- Замени preview.png на реальный скриншот окна QEMU с работой твоей ОС -->
+<!-- Replace preview.png with an actual screenshot of QEMU running your OS -->
 
-## ✨ Что уже реализовано
+## ✨ Features
 
-- **Собственный загрузчик (`boot/`):** инициализация оборудования, переключение процессора в 32-битный защищенный режим (Protected Mode) и загрузка ядра в память.
-- **Ядро на C (`kernel/`):** базовая логика работы системы, написанная без использования стандартной библиотеки (freestanding environment).
-- **Графический вывод (VESA / VBE):** настройка видеорежима с высоким разрешением, передача структуры `vbe_mode_info` в ядро и отрисовка пикселей (`putpixel`).
-- **Терминал / Вывод текста:** базовый вывод символов и работа с экраном.
-- **Автоматическая сборка:** удобный скрипт `start.sh` для быстрой компиляции и запуска в эмуляторе.
+- **Custom Bootloader (`boot/`):** Initializes hardware, switches the CPU into 32-bit Protected Mode, and loads the kernel into memory.
+- **C Kernel (`kernel/`):** Core system logic written in a freestanding environment without the standard library.
+- **Graphics Output (VESA / VBE):** Configures a high-resolution video mode, passes the `vbe_mode_info` structure to the kernel, and supports pixel rendering (`putpixel`).
+- **Terminal / Text Output:** Basic character rendering and screen handling.
+- **Automated Build:** Includes a `start.sh` script for quick compilation and launching in an emulator.
 
-## 📁 Структура проекта
+## 📁 Project Structure
 
 ```text
 Operating-System/
-├── boot/        # Исходный код загрузчика (Assembly)
-├── kernel/      # Исходный код ядра (C / Assembly)
-├── start.sh     # Скрипт сборки и запуска в QEMU
-└── LICENSE      # Лицензия MIT
+├── boot/        # Bootloader source code (Assembly)
+├── kernel/      # Kernel source code (C / Assembly)
+├── start.sh     # Build and run script for QEMU
+└── LICENSE      # MIT License
 ```
 
-## 🛠️ Требования для сборки
+## 🛠️ Prerequisites
 
-Для компиляции и запуска проекта в Linux или WSL (Ubuntu/Debian/Kali) понадобятся:
+To build and run the project on Linux or WSL (Ubuntu/Debian/Kali), you will need:
 
-- `nasm` — ассемблер для компиляции загрузчика.
-- `gcc` (или кросс-компилятор `i686-elf-gcc`) — для сборки ядра на C.
-- `ld` — компоновщик (линкер).
-- `qemu-system-x86` — эмулятор для запуска образа ОС.
+- `nasm` — Assembler for compiling the bootloader.
+- `gcc` (or a cross-compiler like `i686-elf-gcc`) — C compiler for building the kernel.
+- `ld` — GNU Linker.
+- `qemu-system-x86` — Emulator for running the OS image.
 
-Установка зависимостей в Ubuntu / Debian / WSL:
+Install dependencies on Ubuntu / Debian / WSL:
 ```bash
 sudo apt update
 sudo apt install nasm gcc binutils qemu-system-x86
 ```
 
-## 🚀 Сборка и запуск
+## 🚀 Build & Run
 
-1. Клонируйте репозиторий:
+1. Clone the repository:
    ```bash
    git clone https://github.com
    cd Operating-System
    ```
 
-2. Дайте права на выполнение скрипту запуска (если требуется) и запустите его:
+2. Make the build script executable (if needed) and run it:
    ```bash
    chmod +x start.sh
    ./start.sh
    ```
 
-## 📄 Лицензия
+## 📄 License
 
-Проект распространяется под лицензией **MIT**. Подробности в файле [LICENSE](LICENSE).
+This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
