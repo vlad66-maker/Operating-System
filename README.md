@@ -1,4 +1,4 @@
-# Operating System from Scratch 🖥️
+# Operating System from Scratch v0.1🖥️
 
 An experimental operating system built from scratch in **C** and **Assembly (NASM)** for the x86 architecture. This project is created to explore low-level programming, bootloaders, memory management, and graphics modes.
 
