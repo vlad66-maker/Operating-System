@@ -1,8 +1,10 @@
 BITS 16
 ORG 0x7C00
 
-KERNEL_OFFSET equ 0x1000
-VBE_INFO_ADDR equ 0x0600        ; Безопасный адрес сразу после бутсектора (ядро его не затрёт)
+KERNEL_OFFSET  equ 0x1000
+VBE_INFO_ADDR  equ 0x0600       ; 0x0600..0x06FF (256 байт под структуру VBE)
+RAM_COUNT_ADDR equ 0x0700       ; 0x0700..0x0701 (2 байта: количество записей E820)
+RAM_TABLE_ADDR equ 0x0704       ; 0x0704..0x0FFF (таблица регионов памяти по 24 байта)
 
 start:
         cli
@@ -15,6 +17,29 @@ start:
 
         call vbe_init           ; Включаем VBE (пока мы в 16-бит Real Mode)
         sti
+
+        ; --- Получаем 64-битную карту памяти через BIOS INT 0x15 (EAX = 0xE820) ---
+        xor ebx, ebx
+        xor bp, bp
+        mov di, RAM_TABLE_ADDR
+
+.e820_loop:
+        mov eax, 0xE820
+        mov edx, 0x534D4150
+        mov ecx, 24
+        mov dword [di + 20], 1
+        int 0x15
+        jc .e820_done
+        cmp eax, 0x534D4150
+        jne .e820_done
+
+        inc bp
+        add di, 24
+        test ebx, ebx
+        jnz .e820_loop
+
+.e820_done:
+        mov [RAM_COUNT_ADDR], bp
 
         ; Читаем ядро с диска через LBA (int 0x13, ah = 0x42)
         mov si, dap
@@ -30,7 +55,7 @@ start:
         or al, 2
         out 0x92, al
 
-        ; Загружаем GDT и переходим в 32-битный Protected Mode
+        ; Загружаем GDT (0x0500..0x0517) и переходим в 32-битный Protected Mode
         mov si, gdt_start
         mov di, 0x0500
         mov cx, gdt_end - gdt_start
@@ -48,7 +73,7 @@ start:
 vbe_init:
         mov ax, 0x4F01
         mov cx, 0x118
-        mov di, VBE_INFO_ADDR   ; Пишем структуру по адресу 0x7E00
+        mov di, VBE_INFO_ADDR
         int 0x10
         cmp ax, 0x004F
         jne vbe_error
@@ -79,15 +104,14 @@ disk_error:
 
 BOOT_DRIVE db 0
 
-; Пакет адресации диска для LBA-чтения
 align 4
 dap:
-        db 0x10                 ; размер пакета (16 байт)
-        db 0                    ; зарезервировано
-        dw 32                   ; читаем 32 сектора (16 384 байт > 11 208 байт ядра)
-        dw KERNEL_OFFSET        ; смещение назначения (0x1000)
-        dw 0x0000               ; сегмент назначения (0x0000)
-        dq 1                    ; начинаем со 2-го сектора (LBA = 1)
+        db 0x10
+        db 0
+        dw 45
+        dw KERNEL_OFFSET
+        dw 0x0000
+        dq 1
 
 gdt_start:
         dq 0x0
@@ -129,7 +153,7 @@ init_pm:
         mov ebp, 0x90000
         mov esp, ebp
 
-        push VBE_INFO_ADDR      ; Передаём адрес 0x7E00 в kernel_entry -> kmain
+        push VBE_INFO_ADDR
         call KERNEL_OFFSET
 
 .halt:

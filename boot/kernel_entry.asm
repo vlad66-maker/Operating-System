@@ -18,3 +18,12 @@ irq1_stub:
     call irq1_handler_c ; вызываем обработчик на C
     popad               ; восстанавливаем регистры
     iretd               ; возврат из прерывания (32-бит)
+
+extern timer_handler
+global irq0_stub
+
+irq0_stub:
+    pushad
+    call timer_handler
+    popad
+    iretd
