@@ -1,6 +1,6 @@
 // keyboard.c
 #include "keyboard.h"
-#include "ports.h"
+#include "asm_functions.h"
 #include "video.h"
 
 #define KBD_BUFFER_SIZE 128
@@ -43,7 +43,6 @@ static void buffer_push(char c) {
 void irq1_handler_c(void) {
      uint8_t sc = inb(0x60);
 
-    // 1. Если пришёл префикс 0xE0, запоминаем его и ждём следующий байт
     if (sc == 0xE0) {
         e0_prefix = 1;
         outb(0x20, 0x20);
@@ -133,5 +132,20 @@ void keyboard_readline(uint8_t *screen, int32_t x, int32_t y, char *buffer, uint
             draw_string(screen, cur_x, y, tmp, color);
             cur_x += 8;
         }
+    }
+}
+
+void keyboard_init(void) {
+    kbd_ctrl  = 0;
+    kbd_alt   = 0;
+    kbd_shift = 0;
+    caps_lock = 0;
+    e0_prefix = 0;
+    head      = 0;
+    tail      = 0;
+
+    // Вычитываем все застрявшие байты из контроллера PS/2
+    while (inb(0x64) & 0x01) {
+        inb(0x60);
     }
 }

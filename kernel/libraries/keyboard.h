@@ -15,5 +15,5 @@ extern volatile uint8_t kbd_shift;
 
 char keyboard_getchar(void);
 void keyboard_readline(uint8_t *screen, int32_t x, int32_t y, char *buffer, uint32_t max_len, uint32_t color);
-
+void keyboard_init(void);
 #endif
