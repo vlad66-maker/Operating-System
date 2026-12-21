@@ -1,6 +1,6 @@
 // idt.c
 #include "idt.h"
-#include "ports.h"
+#include "asm_functions.h"
 
 typedef struct __attribute__((packed)) {
     uint16_t base_low;
@@ -19,6 +19,7 @@ static idt_entry_t idt[256];
 static idt_ptr_t   idtp;
 
 extern void irq1_stub(void);
+extern void irq0_stub(void);
 
 static void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags) {
     idt[num].base_low  = base & 0xFFFF;
@@ -41,7 +42,7 @@ static void pic_remap(void) {
     outb(0xA1, 0x01);
 
     // Маскируем все прерывания, кроме IRQ1 (клавиатура, бит 1 = 0 -> 11111101b = 0xFD)
-    outb(0x21, 0xFD);
+    outb(0x21, 0xFC);
     outb(0xA1, 0xFF);
 }
 
@@ -58,6 +59,7 @@ void idt_init(void) {
     uint16_t code_selector;
     __asm__ volatile ("mov %%cs, %0" : "=r"(code_selector));
     // Вектор 33 (0x21) = IRQ1 (клавиатура). 0x08 — сегмент кода GDT, 0x8E — 32-bit Interrupt Gate
+    idt_set_gate(32, (uint32_t)irq0_stub, code_selector, 0x8E);
     idt_set_gate(33, (uint32_t)irq1_stub, code_selector, 0x8E);
 
     __asm__ volatile ("lidt (%0)" : : "r"(&idtp));
