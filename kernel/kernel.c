@@ -2,6 +2,11 @@
 #include "libraries/idt.h"
 #include "libraries/terminal.h"
 #include "libraries/keyboard.h"
+#include "libraries/timer.h"
+#include "libraries/ata.h"
+#include "libraries/asm_functions.h"
+#include "libraries/sound.h"
+#include "libraries/fat.h"
 #include <stdint.h>
 
 typedef struct {
@@ -44,15 +49,22 @@ typedef struct {
 
 
 void kmain(vbe_mode_info_structure* vbe) {
-    // 1. Настраиваем параметры видеодрайвера (используем переданный vbe)
+    while (inb(0x64) & 0x01) {
+        inb(0x60);
+    }
+
+
     pitch      = vbe->pitch;
     pixelwidth = vbe->bpp / 8;
     uint8_t *screen = (uint8_t *)(uintptr_t)vbe->framebuffer;
 
-    // 2. Включаем прерывания клавиатуры
+// init
     idt_init();
-
-    // 3. Инициализируем и запускаем терминал
+    init_timer(1000);
+    keyboard_init();
+    fat_init();
     terminal_init(screen, vbe->width, vbe->height, vbe->bpp);
+     __asm__ volatile ("sti");
+    play_startup_melody();
     terminal_run();
 }
