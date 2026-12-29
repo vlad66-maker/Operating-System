@@ -1,10 +1,10 @@
 ENTRY(_start)
 
 SECTIONS {
-    . = 0x10000;
+    . = 0x100000;
 
     .text : {
-        *(.text.entry)
+        KEEP(*(.multiboot))
         *(.text*)
     }
 
@@ -17,8 +17,10 @@ SECTIONS {
     }
 
     .bss : {
+        _bss_start = .;
         *(COMMON)
         *(.bss*)
+        _bss_end = .;
     }
 
     /DISCARD/ : {
