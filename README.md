@@ -1,4 +1,4 @@
-# 🍭 Lolipop OS `v0.0.3`
+# OS System from Scratch `v0.0.3`
 
 A lightweight, custom 32-bit x86 operating system written from scratch in C and Assembly. Designed to boot on both modern UEFI hardware and legacy BIOS systems via GRUB2 (Multiboot2), featuring a Full HD framebuffer terminal, custom memory management, and a FAT16 file system.
 
